@@ -76,6 +76,9 @@ export type LocalOps = {
   frozen: boolean;
   god: boolean;
   speedMult: number;
+  infiniteAmmo?: boolean;
+  jumpMult?: number;
+  heal?: boolean;
 };
 
 export type LocalPos = { x: number; y: number; z: number };
@@ -1246,6 +1249,12 @@ function Game({
       localOpsRef.current.teleport = null;
     }
 
+    // Cheat heal (consume once)
+    if (localOpsRef?.current.heal) {
+      player.current.hp = 100;
+      localOpsRef.current.heal = false;
+    }
+
     player.current.pos.x = THREE.MathUtils.clamp(player.current.pos.x, -ARENA + 1, ARENA - 1);
     player.current.pos.z = THREE.MathUtils.clamp(player.current.pos.z, -ARENA + 1, ARENA - 1);
 
@@ -1277,7 +1286,7 @@ function Game({
     }
     // Jump input
     if (c.jump && player.current.grounded) {
-      player.current.vy = JUMP_VELOCITY;
+      player.current.vy = JUMP_VELOCITY * (localOpsRef?.current.jumpMult ?? 1);
       player.current.grounded = false;
     }
 
