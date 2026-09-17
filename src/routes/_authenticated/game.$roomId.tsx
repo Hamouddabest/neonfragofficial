@@ -1114,6 +1114,34 @@ function Game() {
     localSystem(`Unknown command: /${cmd}`);
   }
 
+  // ===== Panel actions (buttons reuse the same command pipeline) =====
+  function panelSend(payload: Record<string, unknown>) {
+    const ch = channelRef.current;
+    if (!ch) return;
+    ch.send({ type: "broadcast", event: "admin", payload: { ...payload, adminName: myNameRef.current } });
+  }
+  function panelOn(target: string, action: "heal" | "kill" | "kick" | "summon" | "freeze" | "unfreeze") {
+    if (!target) { localSystem("Pick a player first."); return; }
+    if (target === myIdRef.current) {
+      if (action === "freeze" || action === "unfreeze") {
+        localOpsRef.current.frozen = action === "freeze";
+        localSystem(action === "freeze" ? "You are frozen" : "You are unfrozen");
+        return;
+      }
+      if (action === "heal") { localOpsRef.current.heal = true; localSystem("Healed"); return; }
+    }
+    panelSend({ action, targetId: target, x: localPosRef.current.x, z: localPosRef.current.z });
+    const name = remotePlayersRef.current.get(target)?.name ?? "player";
+    localSystem(`${action} → ${name}`);
+  }
+  function panelTeleportTo(target: string) {
+    const r = remotePlayersRef.current.get(target);
+    if (!r) { localSystem("Pick a player first."); return; }
+    localOpsRef.current.teleport = { x: r.x, z: r.z };
+    localSystem(`Teleported to ${r.name}`);
+  }
+
+
   // Touch handlers on root
   useEffect(() => {
     if (platform !== "mobile") return;
