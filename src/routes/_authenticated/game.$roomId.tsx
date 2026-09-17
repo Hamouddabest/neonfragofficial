@@ -1423,6 +1423,19 @@ function Game() {
             >
               <SettingsIcon className="size-4" />
             </button>
+            {canCheat && (
+              <button
+                onClick={() => {
+                  setPanelTab(isOwner ? "owner" : isAdmin ? "admin" : "cheats");
+                  setPanelOpen((v) => !v);
+                }}
+                className={`flex items-center gap-1 rounded-md px-3 py-2 text-xs font-display uppercase tracking-widest backdrop-blur ${panelOpen ? "bg-yellow-400/25 text-yellow-300" : "bg-black/60 text-yellow-300"}`}
+                aria-label="Cheat panel"
+                title="Cheat panel"
+              >
+                <Sliders className="size-4" />
+              </button>
+            )}
             {!isPractice && (
               <button
                 onClick={() => { setVoicePanelOpen((v) => !v); refreshDevices(); }}
