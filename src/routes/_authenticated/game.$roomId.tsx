@@ -1469,6 +1469,119 @@ function Game() {
           </div>
         </div>
 
+        {canCheat && panelOpen && (
+          <div className="pointer-events-auto absolute left-3 top-20 z-30 max-h-[70vh] w-[19rem] overflow-y-auto rounded-lg border border-yellow-400/30 bg-black/85 p-3 text-xs backdrop-blur">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="font-display uppercase tracking-widest text-yellow-300">
+                {panelTab === "owner" ? "Owner Panel" : panelTab === "admin" ? "Admin Panel" : "Cheat Panel"}
+              </span>
+              <button onClick={() => setPanelOpen(false)} aria-label="Close panel" className="text-muted-foreground">
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="mb-3 flex gap-1">
+              {(["cheats", "admin", "owner"] as const)
+                .filter((t) => (t === "cheats" ? isPrivateMatch || isAdmin || isOwner : t === "admin" ? isAdmin || isOwner : isOwner))
+                .map((t) => (
+                  <button
+                    key={t}
+                    onClick={() => setPanelTab(t)}
+                    className={`rounded px-2 py-1 font-display uppercase tracking-widest ${panelTab === t ? "bg-yellow-400/25 text-yellow-300" : "bg-white/5 text-muted-foreground"}`}
+                  >
+                    {t}
+                  </button>
+                ))}
+            </div>
+
+            {panelTab === "cheats" && (
+              <div className="space-y-2">
+                {!isPrivateMatch && (
+                  <p className="text-[10px] text-muted-foreground">Public match — cheats available to staff only.</p>
+                )}
+                <label className="flex items-center justify-between">
+                  <span>God mode</span>
+                  <input type="checkbox" checked={cheats.god} onChange={(e) => applyCheats({ god: e.target.checked })} />
+                </label>
+                <label className="flex items-center justify-between">
+                  <span>Infinite ammo</span>
+                  <input type="checkbox" checked={cheats.infiniteAmmo} onChange={(e) => applyCheats({ infiniteAmmo: e.target.checked })} />
+                </label>
+                <label className="block">
+                  <span className="text-muted-foreground">Speed {cheats.speedMult.toFixed(1)}x</span>
+                  <input className="w-full" type="range" min={0.5} max={5} step={0.1} value={cheats.speedMult} onChange={(e) => applyCheats({ speedMult: Number(e.target.value) })} />
+                </label>
+                <label className="block">
+                  <span className="text-muted-foreground">Jump {cheats.jumpMult.toFixed(1)}x</span>
+                  <input className="w-full" type="range" min={1} max={3} step={0.1} value={cheats.jumpMult} onChange={(e) => applyCheats({ jumpMult: Number(e.target.value) })} />
+                </label>
+                <button
+                  onClick={() => { localOpsRef.current.heal = true; localSystem("Healed to full"); }}
+                  className="w-full rounded bg-primary/20 px-2 py-1 font-display uppercase tracking-widest text-primary"
+                >
+                  Full heal
+                </button>
+              </div>
+            )}
+
+            {(panelTab === "admin" || panelTab === "owner") && (
+              <div className="space-y-2">
+                <select
+                  value={panelTarget}
+                  onChange={(e) => setPanelTarget(e.target.value)}
+                  className="w-full rounded bg-white/10 px-2 py-1 text-foreground"
+                >
+                  <option value="">Select player…</option>
+                  <option value={myIdRef.current}>{myNameRef.current} (you)</option>
+                  {remoteIds.map((id) => (
+                    <option key={id} value={id}>{remotePlayersRef.current.get(id)?.name ?? id}</option>
+                  ))}
+                </select>
+                <div className="grid grid-cols-3 gap-1">
+                  <button onClick={() => panelOn(panelTarget, "heal")} className="rounded bg-emerald-400/20 px-2 py-1 text-emerald-300">Heal</button>
+                  <button onClick={() => panelOn(panelTarget, "kill")} className="rounded bg-red-400/20 px-2 py-1 text-red-300">Kill</button>
+                  <button onClick={() => panelOn(panelTarget, "kick")} className="rounded bg-red-500/20 px-2 py-1 text-red-300">Kick</button>
+                </div>
+                {panelTab === "owner" && (
+                  <div className="grid grid-cols-2 gap-1">
+                    <button onClick={() => panelOn(panelTarget, "freeze")} className="rounded bg-sky-400/20 px-2 py-1 text-sky-300">Freeze</button>
+                    <button onClick={() => panelOn(panelTarget, "unfreeze")} className="rounded bg-sky-400/20 px-2 py-1 text-sky-300">Unfreeze</button>
+                    <button onClick={() => panelOn(panelTarget, "summon")} className="rounded bg-violet-400/20 px-2 py-1 text-violet-300">Summon</button>
+                    <button onClick={() => panelTeleportTo(panelTarget)} className="rounded bg-violet-400/20 px-2 py-1 text-violet-300">Teleport to</button>
+                  </div>
+                )}
+                <div className="flex gap-1">
+                  <input
+                    value={announceText}
+                    onChange={(e) => setAnnounceText(e.target.value)}
+                    placeholder="Announcement…"
+                    className="min-w-0 flex-1 rounded bg-white/10 px-2 py-1 text-foreground"
+                  />
+                  <button
+                    onClick={() => {
+                      const msg = announceText.trim().slice(0, 140);
+                      if (!msg) return;
+                      panelSend({ action: "announce", msg });
+                      setAnnounceText("");
+                    }}
+                    className="rounded bg-yellow-400/20 px-2 py-1 text-yellow-300"
+                  >
+                    Send
+                  </button>
+                </div>
+                {panelTab === "owner" && (
+                  <button
+                    onClick={() => runCommand("/nuke")}
+                    className="w-full rounded bg-red-500/25 px-2 py-1 font-display uppercase tracking-widest text-red-300"
+                  >
+                    ☢ Nuke everyone
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+
         {isPractice && (
           <div className="absolute left-1/2 top-20 -translate-x-1/2 rounded-md bg-black/70 px-4 py-2 text-center font-display text-xs uppercase tracking-widest text-primary backdrop-blur">
             <div>Targets hit <span className="text-accent">{practiceHud.hits}</span></div>
