@@ -1508,6 +1508,8 @@ function Game({
       player.current.ammo[reloadWeapon.current] = WEAPONS[reloadWeapon.current].magazine;
       reloadEnd.current = 0;
     }
+    // Infinite ammo cheat keeps the magazine topped up
+    if (localOpsRef?.current.infiniteAmmo) player.current.ammo[weapon] = spec.magazine;
     // Auto-reload when current weapon empty
     if (player.current.ammo[weapon] <= 0 && reloadEnd.current === 0 && player.current.hp > 0) {
       reloadEnd.current = now + spec.reloadMs;
