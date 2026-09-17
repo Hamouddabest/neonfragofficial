@@ -86,6 +86,11 @@ function Game() {
   const isCTF = roomId === "CTF" || roomId.startsWith("CTF-");
   const isPractice = roomId === "PRACTICE";
   const isHorror = roomId === "HORROR" || roomId.startsWith("HORROR-");
+  // A private match is any room that isn't one of the public/queued playlists
+  const isPublicRoom =
+    roomId === "FFA" || isPractice || isCTF || isHorror || /^(SOLO|DUOS|TRIOS)-/i.test(roomId);
+  const isPrivateMatch = !isPublicRoom;
+  const canCheat = isPrivateMatch || isAdmin || isOwner;
   const mode = isHorror ? "The Dark — Survival" : isPractice ? "Free Play — Aim Trainer" : isCTF ? "Capture the Flag" : roomId === "FFA" ? "Free-for-All" : `Room ${roomId}`;
   const startWeapon: WeaponId = isCTF || isHorror ? "pistol" : "rifle";
   const controls = useRef({ moveX: 0, moveY: 0, yaw: 0, pitch: 0, fire: false, reload: false, jump: false, weapon: startWeapon as WeaponId, zoom: false, interact: false, sprint: false, portalSlot: 1 as 1 | 2 });
@@ -148,7 +153,22 @@ function Game() {
 
   // Refs plumbed into ArenaScene
   const localPosRef = useRef<LocalPos>({ x: 0, y: 1.6, z: 8 });
-  const localOpsRef = useRef<LocalOps>({ teleport: null, frozen: false, god: false, speedMult: 1 });
+  const localOpsRef = useRef<LocalOps>({ teleport: null, frozen: false, god: false, speedMult: 1, infiniteAmmo: false, jumpMult: 1, heal: false });
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelTab, setPanelTab] = useState<"cheats" | "admin" | "owner">("cheats");
+  const [cheats, setCheats] = useState({ god: false, infiniteAmmo: false, jumpMult: 1, speedMult: 1 });
+  const [panelTarget, setPanelTarget] = useState<string>("");
+  const [announceText, setAnnounceText] = useState("");
+  function applyCheats(next: Partial<typeof cheats>) {
+    setCheats((c) => {
+      const v = { ...c, ...next };
+      localOpsRef.current.god = v.god;
+      localOpsRef.current.infiniteAmmo = v.infiniteAmmo;
+      localOpsRef.current.jumpMult = v.jumpMult;
+      localOpsRef.current.speedMult = v.speedMult;
+      return v;
+    });
+  }
   const speakingIdsRef = useRef<Set<string>>(new Set());
   const practiceStatsRef = useRef<PracticeStats>({ shots: 0, hits: 0 });
   const [practiceHud, setPracticeHud] = useState({ shots: 0, hits: 0 });
