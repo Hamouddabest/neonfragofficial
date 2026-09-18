@@ -1177,6 +1177,10 @@ function Game() {
       }
     }
     function onMove(e: TouchEvent) {
+      const isGameplayTouch = Array.from(e.changedTouches).some(
+        (t) => t.identifier === stick.current.touchId || t.identifier === look.current.touchId,
+      );
+      if (!isGameplayTouch) return;
       e.preventDefault();
       for (const t of Array.from(e.changedTouches)) {
         if (t.identifier === stick.current.touchId) {
