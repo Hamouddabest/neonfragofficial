@@ -572,6 +572,7 @@ function Game() {
   // Joystick state
   const stick = useRef<{ touchId: number | null; cx: number; cy: number }>({ touchId: null, cx: 0, cy: 0 });
   const look = useRef<{ touchId: number | null; lx: number; ly: number }>({ touchId: null, lx: 0, ly: 0 });
+  const joystickRef = useRef<HTMLDivElement | null>(null);
   const [stickKnob, setStickKnob] = useState({ x: 0, y: 0, active: false });
 
   function onKillFeed(msg: string) {
@@ -1146,14 +1147,29 @@ function Game() {
   useEffect(() => {
     if (platform !== "mobile") return;
     function onStart(e: TouchEvent) {
+      const target = e.target;
+      if (target instanceof Element && target.closest("button, a, input, select, textarea, form, [data-touch-ui]")) return;
       for (const t of Array.from(e.changedTouches)) {
-        const isLeft = t.clientX < window.innerWidth / 2;
-        if (isLeft && stick.current.touchId === null) {
+        const joystick = joystickRef.current;
+        const bounds = joystick?.getBoundingClientRect();
+        const centerX = bounds ? bounds.left + bounds.width / 2 : 0;
+        const centerY = bounds ? bounds.top + bounds.height / 2 : 0;
+        const insideJoystick = !!bounds && Math.hypot(t.clientX - centerX, t.clientY - centerY) <= bounds.width / 2;
+        if (insideJoystick && stick.current.touchId === null) {
           stick.current.touchId = t.identifier;
-          stick.current.cx = t.clientX;
-          stick.current.cy = t.clientY;
-          setStickKnob({ x: 0, y: 0, active: true });
-        } else if (!isLeft && look.current.touchId === null) {
+          stick.current.cx = centerX;
+          stick.current.cy = centerY;
+          const max = 42;
+          const dx = t.clientX - centerX;
+          const dy = t.clientY - centerY;
+          const length = Math.min(Math.hypot(dx, dy), max);
+          const angle = Math.atan2(dy, dx);
+          const x = Math.cos(angle) * length;
+          const y = Math.sin(angle) * length;
+          setStickKnob({ x, y, active: true });
+          controls.current.moveX = x / max;
+          controls.current.moveY = -y / max;
+        } else if (t.clientX >= window.innerWidth / 2 && look.current.touchId === null) {
           look.current.touchId = t.identifier;
           look.current.lx = t.clientX;
           look.current.ly = t.clientY;
@@ -1166,7 +1182,7 @@ function Game() {
         if (t.identifier === stick.current.touchId) {
           const dx = t.clientX - stick.current.cx;
           const dy = t.clientY - stick.current.cy;
-          const max = 50;
+          const max = 42;
           const len = Math.min(Math.hypot(dx, dy), max);
           const ang = Math.atan2(dy, dx);
           const kx = Math.cos(ang) * len;
@@ -1470,12 +1486,15 @@ function Game() {
         </div>
 
         {canCheat && panelOpen && (
-          <div className="pointer-events-auto absolute left-3 top-20 z-30 max-h-[70vh] w-[19rem] overflow-y-auto rounded-lg border border-yellow-400/30 bg-black/85 p-3 text-xs backdrop-blur">
+          <div
+            data-touch-ui
+            className="pointer-events-auto absolute inset-x-3 top-16 z-50 max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-lg border border-yellow-400/30 bg-black/90 p-3 text-sm backdrop-blur sm:inset-x-auto sm:left-3 sm:top-20 sm:max-h-[70vh] sm:w-[19rem] sm:text-xs"
+          >
             <div className="mb-2 flex items-center justify-between">
               <span className="font-display uppercase tracking-widest text-yellow-300">
                 {panelTab === "owner" ? "Owner Panel" : panelTab === "admin" ? "Admin Panel" : "Cheat Panel"}
               </span>
-              <button onClick={() => setPanelOpen(false)} aria-label="Close panel" className="text-muted-foreground">
+              <button onClick={() => setPanelOpen(false)} aria-label="Close panel" className="grid size-11 shrink-0 place-items-center text-muted-foreground sm:size-8">
                 <X className="size-4" />
               </button>
             </div>
@@ -1486,7 +1505,7 @@ function Game() {
                   <button
                     key={t}
                     onClick={() => setPanelTab(t)}
-                    className={`rounded px-2 py-1 font-display uppercase tracking-widest ${panelTab === t ? "bg-yellow-400/25 text-yellow-300" : "bg-white/5 text-muted-foreground"}`}
+                    className={`min-h-11 flex-1 rounded px-2 py-2 font-display uppercase tracking-widest sm:min-h-8 sm:py-1 ${panelTab === t ? "bg-yellow-400/25 text-yellow-300" : "bg-white/5 text-muted-foreground"}`}
                   >
                     {t}
                   </button>
@@ -1498,11 +1517,11 @@ function Game() {
                 {!isPrivateMatch && (
                   <p className="text-[10px] text-muted-foreground">Public match — cheats available to staff only.</p>
                 )}
-                <label className="flex items-center justify-between">
+                <label className="flex min-h-11 items-center justify-between">
                   <span>God mode</span>
                   <input type="checkbox" checked={cheats.god} onChange={(e) => applyCheats({ god: e.target.checked })} />
                 </label>
-                <label className="flex items-center justify-between">
+                <label className="flex min-h-11 items-center justify-between">
                   <span>Infinite ammo</span>
                   <input type="checkbox" checked={cheats.infiniteAmmo} onChange={(e) => applyCheats({ infiniteAmmo: e.target.checked })} />
                 </label>
@@ -1516,7 +1535,7 @@ function Game() {
                 </label>
                 <button
                   onClick={() => { localOpsRef.current.heal = true; localSystem("Healed to full"); }}
-                  className="w-full rounded bg-primary/20 px-2 py-1 font-display uppercase tracking-widest text-primary"
+                  className="min-h-11 w-full rounded bg-primary/20 px-2 py-2 font-display uppercase tracking-widest text-primary"
                 >
                   Full heal
                 </button>
@@ -1528,7 +1547,7 @@ function Game() {
                 <select
                   value={panelTarget}
                   onChange={(e) => setPanelTarget(e.target.value)}
-                  className="w-full rounded bg-white/10 px-2 py-1 text-foreground"
+                  className="min-h-11 w-full rounded bg-white/10 px-2 py-2 text-foreground"
                 >
                   <option value="">Select player…</option>
                   <option value={myIdRef.current}>{myNameRef.current} (you)</option>
@@ -1537,16 +1556,16 @@ function Game() {
                   ))}
                 </select>
                 <div className="grid grid-cols-3 gap-1">
-                  <button onClick={() => panelOn(panelTarget, "heal")} className="rounded bg-emerald-400/20 px-2 py-1 text-emerald-300">Heal</button>
-                  <button onClick={() => panelOn(panelTarget, "kill")} className="rounded bg-red-400/20 px-2 py-1 text-red-300">Kill</button>
-                  <button onClick={() => panelOn(panelTarget, "kick")} className="rounded bg-red-500/20 px-2 py-1 text-red-300">Kick</button>
+                  <button onClick={() => panelOn(panelTarget, "heal")} className="min-h-11 rounded bg-emerald-400/20 px-2 py-2 text-emerald-300">Heal</button>
+                  <button onClick={() => panelOn(panelTarget, "kill")} className="min-h-11 rounded bg-red-400/20 px-2 py-2 text-red-300">Kill</button>
+                  <button onClick={() => panelOn(panelTarget, "kick")} className="min-h-11 rounded bg-red-500/20 px-2 py-2 text-red-300">Kick</button>
                 </div>
                 {panelTab === "owner" && (
                   <div className="grid grid-cols-2 gap-1">
-                    <button onClick={() => panelOn(panelTarget, "freeze")} className="rounded bg-sky-400/20 px-2 py-1 text-sky-300">Freeze</button>
-                    <button onClick={() => panelOn(panelTarget, "unfreeze")} className="rounded bg-sky-400/20 px-2 py-1 text-sky-300">Unfreeze</button>
-                    <button onClick={() => panelOn(panelTarget, "summon")} className="rounded bg-violet-400/20 px-2 py-1 text-violet-300">Summon</button>
-                    <button onClick={() => panelTeleportTo(panelTarget)} className="rounded bg-violet-400/20 px-2 py-1 text-violet-300">Teleport to</button>
+                    <button onClick={() => panelOn(panelTarget, "freeze")} className="min-h-11 rounded bg-sky-400/20 px-2 py-2 text-sky-300">Freeze</button>
+                    <button onClick={() => panelOn(panelTarget, "unfreeze")} className="min-h-11 rounded bg-sky-400/20 px-2 py-2 text-sky-300">Unfreeze</button>
+                    <button onClick={() => panelOn(panelTarget, "summon")} className="min-h-11 rounded bg-violet-400/20 px-2 py-2 text-violet-300">Summon</button>
+                    <button onClick={() => panelTeleportTo(panelTarget)} className="min-h-11 rounded bg-violet-400/20 px-2 py-2 text-violet-300">Teleport to</button>
                   </div>
                 )}
                 <div className="flex gap-1">
@@ -1554,7 +1573,7 @@ function Game() {
                     value={announceText}
                     onChange={(e) => setAnnounceText(e.target.value)}
                     placeholder="Announcement…"
-                    className="min-w-0 flex-1 rounded bg-white/10 px-2 py-1 text-foreground"
+                    className="min-h-11 min-w-0 flex-1 rounded bg-white/10 px-2 py-2 text-foreground"
                   />
                   <button
                     onClick={() => {
@@ -1563,7 +1582,7 @@ function Game() {
                       panelSend({ action: "announce", msg });
                       setAnnounceText("");
                     }}
-                    className="rounded bg-yellow-400/20 px-2 py-1 text-yellow-300"
+                    className="min-h-11 rounded bg-yellow-400/20 px-3 py-2 text-yellow-300"
                   >
                     Send
                   </button>
@@ -1571,7 +1590,7 @@ function Game() {
                 {panelTab === "owner" && (
                   <button
                     onClick={() => runCommand("/nuke")}
-                    className="w-full rounded bg-red-500/25 px-2 py-1 font-display uppercase tracking-widest text-red-300"
+                    className="min-h-11 w-full rounded bg-red-500/25 px-2 py-2 font-display uppercase tracking-widest text-red-300"
                   >
                     ☢ Nuke everyone
                   </button>
@@ -1826,7 +1845,9 @@ function Game() {
         <>
           {/* Joystick */}
           <div
-            className={`pointer-events-none absolute left-6 bottom-24 size-32 rounded-full border-2 border-primary/40 bg-black/30 backdrop-blur transition-opacity ${
+            ref={joystickRef}
+            data-mobile-joystick
+            className={`pointer-events-auto absolute bottom-16 left-5 size-28 touch-none rounded-full border-2 border-primary/40 bg-black/30 backdrop-blur transition-opacity ${
               stickKnob.active ? "opacity-100" : "opacity-40"
             }`}
           >
