@@ -10,13 +10,13 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
+    PostgrestVersion: "17.1"
   }
   public: {
     Tables: {
       cosmetic_catalog: {
         Row: {
-          config: Json
+          config: NonNullable<Json>
           id: string
           name: string
           price: number
@@ -24,8 +24,9 @@ export type Database = {
           slot: string
           sort_order: number
         }
+        ComputedFields: never
         Insert: {
-          config?: Json
+          config?: NonNullable<Json>
           id: string
           name: string
           price?: number
@@ -34,7 +35,7 @@ export type Database = {
           sort_order?: number
         }
         Update: {
-          config?: Json
+          config?: NonNullable<Json>
           id?: string
           name?: string
           price?: number
@@ -46,7 +47,7 @@ export type Database = {
       }
       custom_arenas: {
         Row: {
-          blocks: Json
+          blocks: NonNullable<Json>
           confirmed: boolean
           created_at: string
           is_official: boolean
@@ -54,11 +55,12 @@ export type Database = {
           owner_id: string
           published: boolean
           room_id: string
-          spawn_points: Json
+          spawn_points: NonNullable<Json>
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
-          blocks?: Json
+          blocks?: NonNullable<Json>
           confirmed?: boolean
           created_at?: string
           is_official?: boolean
@@ -66,11 +68,11 @@ export type Database = {
           owner_id: string
           published?: boolean
           room_id: string
-          spawn_points?: Json
+          spawn_points?: NonNullable<Json>
           updated_at?: string
         }
         Update: {
-          blocks?: Json
+          blocks?: NonNullable<Json>
           confirmed?: boolean
           created_at?: string
           is_official?: boolean
@@ -78,22 +80,23 @@ export type Database = {
           owner_id?: string
           published?: boolean
           room_id?: string
-          spawn_points?: Json
+          spawn_points?: NonNullable<Json>
           updated_at?: string
         }
         Relationships: []
       }
       custom_cosmetics: {
         Row: {
-          config: Json
+          config: NonNullable<Json>
           created_at: string
           id: string
           name: string
           owner_id: string
           slot: string
         }
+        ComputedFields: never
         Insert: {
-          config?: Json
+          config?: NonNullable<Json>
           created_at?: string
           id?: string
           name: string
@@ -101,7 +104,7 @@ export type Database = {
           slot: string
         }
         Update: {
-          config?: Json
+          config?: NonNullable<Json>
           created_at?: string
           id?: string
           name?: string
@@ -120,6 +123,7 @@ export type Database = {
           room_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           deaths?: number
           duration_seconds?: number
@@ -146,6 +150,7 @@ export type Database = {
           item_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           acquired_at?: string
           item_id: string
@@ -160,17 +165,18 @@ export type Database = {
       }
       player_loadout: {
         Row: {
-          skin: Json
+          skin: NonNullable<Json>
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          skin?: Json
+          skin?: NonNullable<Json>
           updated_at?: string
           user_id: string
         }
         Update: {
-          skin?: Json
+          skin?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
@@ -185,6 +191,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           deaths?: number
           kills?: number
@@ -211,6 +218,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           coins?: number
           last_daily?: string | null
@@ -235,6 +243,7 @@ export type Database = {
           updated_at: string
           username: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -258,6 +267,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -282,13 +292,13 @@ export type Database = {
         Args: { candidate: string }
         Returns: boolean
       }
-      claim_daily_reward: { Args: never; Returns: Json }
+      claim_daily_reward: { Args: Record<PropertyKey, never>; Returns: Json }
       craft_custom_cosmetic: {
         Args: { _config: Json; _name: string; _slot: string }
         Returns: Json
       }
       ensure_wallet: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           coins: number
           last_daily: string | null
