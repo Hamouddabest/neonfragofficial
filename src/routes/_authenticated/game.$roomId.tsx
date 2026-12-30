@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ArenaScene, type GameState, type RemotePlayer, type PlayerPose, type ShotEvent, type CustomArena, type WeaponId, type Rank, type LocalOps, type LocalPos, type CTFState, type FlagEvent, type Team, type Quality, type PracticeStats, type CarsState, type CarEvent, type PortalsState, type HorrorState, WEAPONS, makeCTFState, makeCars, makePortals, makeHorror, HORROR_TARGET, CAR_SPAWNS, CAR_BLAST_RADIUS, CAR_RESPAWN_MS, CTF_BASES, CTF_SCORE_LIMIT, TEAM_COLORS } from "@/components/game/Arena";
-import { Car as CarIcon, ChevronUp, Crosshair as CrosshairIcon, Flame, Flashlight, Gamepad2, Ghost, Headphones, Heart, Maximize, Minimize, Mic, MicOff, MessageSquare, Monitor, RotateCw, Search, Send, Settings as SettingsIcon, Smartphone, Sliders, Swords, Target, Rocket, Users, Video, Wand2, X, Zap } from "lucide-react";
+import { ArenaScene, type GameState, type RemotePlayer, type PlayerPose, type ShotEvent, type CustomArena, type WeaponId, type Rank, type LocalOps, type LocalPos, type CTFState, type FlagEvent, type Team, type Quality, type PracticeStats, type CarsState, type CarEvent, type PortalsState, type HorrorState, WEAPONS, makeCTFState, makeCars, makePortals, makeHorror, HORROR_TARGET, WEAPON_INSPECT_MS, CAR_SPAWNS, CAR_BLAST_RADIUS, CAR_RESPAWN_MS, CTF_BASES, CTF_SCORE_LIMIT, TEAM_COLORS } from "@/components/game/Arena";
+import { Car as CarIcon, ChevronDown, ChevronUp, Crosshair as CrosshairIcon, Eye, Flame, Flashlight, Gamepad2, Ghost, Headphones, Heart, Maximize, Minimize, Mic, MicOff, MessageSquare, Monitor, RotateCw, Search, Send, Settings as SettingsIcon, Smartphone, Sliders, Swords, Target, Rocket, Users, Video, Wand2, Wind, X, Zap } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useIdentity } from "@/hooks/use-identity";
 import { useSkin } from "@/hooks/use-skin";
@@ -93,8 +93,8 @@ function Game() {
   const canCheat = isPrivateMatch || isAdmin || isOwner;
   const mode = isHorror ? "The Dark — Survival" : isPractice ? "Free Play — Aim Trainer" : isCTF ? "Capture the Flag" : roomId === "FFA" ? "Free-for-All" : `Room ${roomId}`;
   const startWeapon: WeaponId = isCTF || isHorror ? "pistol" : "rifle";
-  const controls = useRef({ moveX: 0, moveY: 0, yaw: 0, pitch: 0, fire: false, reload: false, jump: false, weapon: startWeapon as WeaponId, zoom: false, interact: false, sprint: false, portalSlot: 1 as 1 | 2 });
-  const [hud, setHud] = useState<GameState>({ hp: 100, kills: 0, deaths: 0, ammo: 12, maxAmmo: 12, weapon: startWeapon, reloading: false });
+  const controls = useRef({ moveX: 0, moveY: 0, yaw: 0, pitch: 0, fire: false, reload: false, jump: false, weapon: startWeapon as WeaponId, zoom: false, interact: false, sprint: false, dash: false, slide: false, inspectUntil: 0, portalSlot: 1 as 1 | 2 });
+  const [hud, setHud] = useState<GameState>({ hp: 100, kills: 0, deaths: 0, ammo: 12, maxAmmo: 12, weapon: startWeapon, reloading: false, movement: "normal", dashCooldown: 0, airJumps: 0 });
   const [weapon, setWeaponState] = useState<WeaponId>(startWeapon);
   const [thirdPerson, setThirdPerson] = useState(false);
   const [portalSlotState, setPortalSlotState] = useState<1 | 2>(1);
@@ -126,11 +126,25 @@ function Game() {
   function selectWeapon(w: WeaponId) {
     if (isCTF || isHorror) return; // pistol only
     controls.current.weapon = w;
+    controls.current.inspectUntil = 0;
     setWeaponState(w);
   }
   function triggerJump() {
     controls.current.jump = true;
     setTimeout(() => { controls.current.jump = false; }, 80);
+  }
+  function triggerDash() {
+    controls.current.dash = true;
+    setTimeout(() => { controls.current.dash = false; }, 100);
+  }
+  function triggerSlide() {
+    controls.current.slide = true;
+    setTimeout(() => { controls.current.slide = false; }, 100);
+  }
+  function triggerInspect() {
+    const now = performance.now();
+    if (now < controls.current.inspectUntil) return;
+    controls.current.inspectUntil = now + WEAPON_INSPECT_MS;
   }
   function triggerInteract() {
     controls.current.interact = true;
@@ -1277,6 +1291,10 @@ function Game() {
       // X / A jump, Square / X reload
       if (tap(gp, 0)) triggerJump();
       if (tap(gp, 2)) triggerReload();
+      // L3 dash, B / Circle slide, View / Share inspect
+      if (tap(gp, 10)) triggerDash();
+      if (tap(gp, 1)) triggerSlide();
+      if (tap(gp, 8)) triggerInspect();
       // Bumpers cycle weapons
       if (order.length > 1) {
         if (tap(gp, 5)) { weaponIdx = (weaponIdx + 1) % order.length; selectWeapon(order[weaponIdx]!); }
@@ -1314,6 +1332,9 @@ function Game() {
       keys[k] = true;
       if (k === "r") triggerReload();
       if (k === "e" || k === "f") triggerInteract();
+      if (k === "x" && !e.repeat) triggerDash();
+      if (k === "c" && !e.repeat) triggerSlide();
+      if (k === "i" && !e.repeat) triggerInspect();
       if (k === " " || k === "spacebar") { e.preventDefault(); triggerJump(); }
       if (k === "1") selectWeapon("rifle");
       if (k === "2") selectWeapon("sniper");
@@ -1670,6 +1691,17 @@ function Game() {
                 style={{ width: `${hud.hp}%` }}
               />
             </div>
+            <div className="mt-2 flex items-center gap-1.5 text-[9px] font-display uppercase tracking-widest text-muted-foreground">
+              <Wind className="size-3 text-primary" />
+              <span data-testid="movement-status">
+                {hud.movement === "normal"
+                  ? hud.dashCooldown > 0
+                    ? `Dash ${hud.dashCooldown.toFixed(1)}s`
+                    : "Dash ready"
+                  : hud.movement.replace("-", " ")}
+              </span>
+              {hud.airJumps > 0 && <span className="text-accent">Double jump</span>}
+            </div>
           </div>
           <div className="rounded-md bg-black/60 px-3 py-2 text-right backdrop-blur">
             <div className="flex items-center gap-2 text-sm font-bold text-accent">
@@ -1899,6 +1931,29 @@ function Game() {
             <Search className="size-6" />
           </button>
 
+          {/* Advanced movement */}
+          <button
+            onTouchStart={(e) => { e.preventDefault(); triggerDash(); }}
+            className="absolute left-36 bottom-20 grid size-14 place-items-center rounded-full border-2 border-accent/60 bg-black/50 text-accent backdrop-blur active:bg-accent/30"
+            aria-label="Dash"
+          >
+            <Wind className="size-6" />
+          </button>
+          <button
+            onTouchStart={(e) => { e.preventDefault(); triggerSlide(); }}
+            className="absolute left-36 bottom-40 grid size-14 place-items-center rounded-full border-2 border-primary/60 bg-black/50 text-primary backdrop-blur active:bg-primary/30"
+            aria-label="Slide"
+          >
+            <ChevronDown className="size-7" />
+          </button>
+          <button
+            onTouchStart={(e) => { e.preventDefault(); triggerInspect(); }}
+            className="absolute right-6 bottom-72 grid size-12 place-items-center rounded-full border-2 border-accent/60 bg-black/50 text-accent backdrop-blur active:bg-accent/30"
+            aria-label="Inspect weapon"
+          >
+            <Eye className="size-5" />
+          </button>
+
           {/* Enter / exit vehicle */}
           {carsEnabled && (
             <button
@@ -1915,7 +1970,7 @@ function Game() {
       {platform === "pc" && document.pointerLockElement !== rootRef.current && (
         <div className="pointer-events-none absolute inset-x-0 top-1/3 text-center">
           <div className="inline-block rounded-md bg-black/70 px-4 py-2 font-display text-xs uppercase tracking-widest text-primary backdrop-blur">
-            Click to play · WASD · Space jump · Mouse aim · Click fire · R reload · E vehicle · 1/2/3 weapon
+            Click to play · WASD · Space double jump · X dash · C slide · I inspect · Mouse aim · Click fire · R reload · E vehicle
           </div>
         </div>
       )}
@@ -1923,7 +1978,7 @@ function Game() {
       {platform === "console" && (
         <div className="pointer-events-none absolute inset-x-0 bottom-6 text-center">
           <div className="inline-block rounded-md bg-black/70 px-4 py-2 font-display text-[10px] uppercase tracking-widest text-primary backdrop-blur">
-            {padConnected ? "Controller connected" : "Press any button on your controller"} · Left stick move · Right stick aim · RT fire · LT zoom · A/✕ jump · X/□ reload · Y/△ vehicle · Bumpers swap weapon · Menu chat
+            {padConnected ? "Controller connected" : "Press any button on your controller"} · A/✕ double jump · L3 dash · B/○ slide · View inspect · RT fire · LT zoom · X/□ reload · Bumpers swap weapon
           </div>
         </div>
       )}
@@ -1975,7 +2030,7 @@ function Game() {
             </button>
           </label>
           <p className="mt-3 text-[10px] leading-relaxed text-muted-foreground">
-            Zoom: hold the <span className="text-primary">zoom button</span> on mobile, or <span className="text-primary">right-click</span> on PC.
+            Movement: <span className="text-primary">X</span> dash, <span className="text-primary">C</span> slide, <span className="text-primary">I</span> inspect on PC. On mobile use the dedicated buttons.
           </p>
 
           <div className="mt-4 border-t border-border pt-3">

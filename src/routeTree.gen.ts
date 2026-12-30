@@ -9,32 +9,32 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as AuthRouteImport } from './routes/auth'
-import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AuthenticatedPlayRouteImport } from './routes/_authenticated/play'
-import { Route as AuthenticatedMyMapsRouteImport } from './routes/_authenticated/my-maps'
+import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedLockerRouteImport } from './routes/_authenticated/locker'
-import { Route as AuthenticatedGameRoomIdRouteImport } from './routes/_authenticated/game.$roomId'
+import { Route as AuthenticatedMyMapsRouteImport } from './routes/_authenticated/my-maps'
+import { Route as AuthenticatedPlayRouteImport } from './routes/_authenticated/play'
 import { Route as AuthenticatedBuildRoomIdRouteImport } from './routes/_authenticated/build.$roomId'
+import { Route as AuthenticatedGameRoomIdRouteImport } from './routes/_authenticated/game.$roomId'
 
-const AuthRoute = AuthRouteImport.update({
-  id: '/auth',
-  path: '/auth',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedPlayRoute = AuthenticatedPlayRouteImport.update({
-  id: '/play',
-  path: '/play',
+const AuthenticatedLockerRoute = AuthenticatedLockerRouteImport.update({
+  id: '/locker',
+  path: '/locker',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedMyMapsRoute = AuthenticatedMyMapsRouteImport.update({
@@ -42,14 +42,9 @@ const AuthenticatedMyMapsRoute = AuthenticatedMyMapsRouteImport.update({
   path: '/my-maps',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
-const AuthenticatedLockerRoute = AuthenticatedLockerRouteImport.update({
-  id: '/locker',
-  path: '/locker',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedGameRoomIdRoute = AuthenticatedGameRoomIdRouteImport.update({
-  id: '/game/$roomId',
-  path: '/game/$roomId',
+const AuthenticatedPlayRoute = AuthenticatedPlayRouteImport.update({
+  id: '/play',
+  path: '/play',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedBuildRoomIdRoute =
@@ -58,6 +53,11 @@ const AuthenticatedBuildRoomIdRoute =
     path: '/build/$roomId',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedGameRoomIdRoute = AuthenticatedGameRoomIdRouteImport.update({
+  id: '/game/$roomId',
+  path: '/game/$roomId',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -127,11 +127,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/auth': {
-      id: '/auth'
-      path: '/auth'
-      fullPath: '/auth'
-      preLoaderRoute: typeof AuthRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated': {
@@ -141,18 +141,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/play': {
-      id: '/_authenticated/play'
-      path: '/play'
-      fullPath: '/play'
-      preLoaderRoute: typeof AuthenticatedPlayRouteImport
+    '/_authenticated/locker': {
+      id: '/_authenticated/locker'
+      path: '/locker'
+      fullPath: '/locker'
+      preLoaderRoute: typeof AuthenticatedLockerRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/my-maps': {
@@ -162,18 +162,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedMyMapsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/locker': {
-      id: '/_authenticated/locker'
-      path: '/locker'
-      fullPath: '/locker'
-      preLoaderRoute: typeof AuthenticatedLockerRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/game/$roomId': {
-      id: '/_authenticated/game/$roomId'
-      path: '/game/$roomId'
-      fullPath: '/game/$roomId'
-      preLoaderRoute: typeof AuthenticatedGameRoomIdRouteImport
+    '/_authenticated/play': {
+      id: '/_authenticated/play'
+      path: '/play'
+      fullPath: '/play'
+      preLoaderRoute: typeof AuthenticatedPlayRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/build/$roomId': {
@@ -181,6 +174,13 @@ declare module '@tanstack/react-router' {
       path: '/build/$roomId'
       fullPath: '/build/$roomId'
       preLoaderRoute: typeof AuthenticatedBuildRoomIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/game/$roomId': {
+      id: '/_authenticated/game/$roomId'
+      path: '/game/$roomId'
+      fullPath: '/game/$roomId'
+      preLoaderRoute: typeof AuthenticatedGameRoomIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
   }

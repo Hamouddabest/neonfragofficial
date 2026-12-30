@@ -4,6 +4,25 @@ import { EffectComposer, Bloom, Vignette } from "@react-three/postprocessing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { HatShape, PlayerSkin } from "@/lib/cosmetics";
+import {
+  canAirJump,
+  canDash,
+  canMantle,
+  canSlide,
+  canWallRun,
+  DASH_COOLDOWN_MS,
+  DASH_DURATION_MS,
+  DASH_SPEED,
+  dashCooldownSeconds,
+  MANTLE_DURATION_MS,
+  SLIDE_COOLDOWN_MS,
+  SLIDE_DURATION_MS,
+  SLIDE_SPEED,
+  WALL_RUN_SPEED,
+  type MovementKind,
+} from "@/lib/movement";
+
+export const WEAPON_INSPECT_MS = 1400;
 
 const ARENA = 30;
 const EYE = 1.6;
@@ -163,6 +182,9 @@ export type GameState = {
   maxAmmo: number;
   weapon: WeaponId;
   reloading: boolean;
+  movement: MovementKind;
+  dashCooldown: number;
+  airJumps: number;
 };
 
 export type Controls = {
@@ -177,6 +199,10 @@ export type Controls = {
   zoom: boolean;
   interact: boolean;
   sprint?: boolean;
+  dash: boolean;
+  slide: boolean;
+  /** performance.now() timestamp while the inspect animation is active */
+  inspectUntil: number;
   /** which portal the portal gun will place next */
   portalSlot?: 1 | 2;
 };
@@ -1052,6 +1078,27 @@ function Game({
     speedBoostUntil: 0,
     lastPad: 0,
   });
+  const movement = useRef({
+    jumpsUsed: 0,
+    lastJump: false,
+    lastDash: false,
+    lastSlide: false,
+    dashReadyAt: 0,
+    dashUntil: 0,
+    dashDir: new THREE.Vector3(),
+    slideReadyAt: 0,
+    slideUntil: 0,
+    slideDir: new THREE.Vector3(),
+    wallRunning: false,
+    wallNormal: new THREE.Vector3(),
+    wallDetachUntil: 0,
+    wallJumpUntil: 0,
+    wallJumpDir: new THREE.Vector3(),
+    mantleStart: 0,
+    mantleUntil: 0,
+    mantleFrom: new THREE.Vector3(),
+    mantleTo: new THREE.Vector3(),
+  });
   const lastFire = useRef(0);
   const muzzleFlash = useRef<{ t: number }>({ t: 0 });
   const lastPose = useRef(0);
@@ -1121,11 +1168,52 @@ function Game({
     }
   }
 
+  function wallContact(pos: THREE.Vector3, feetY: number): THREE.Vector3 | null {
+    const edge = ARENA - 1.35;
+    if (pos.x >= edge) return new THREE.Vector3(-1, 0, 0);
+    if (pos.x <= -edge) return new THREE.Vector3(1, 0, 0);
+    if (pos.z >= edge) return new THREE.Vector3(0, 0, -1);
+    if (pos.z <= -edge) return new THREE.Vector3(0, 0, 1);
+    for (const { block, box } of solidBoxes) {
+      if (block.kind === "stairs" || box.pad) continue;
+      if (box.max.y <= feetY + 0.25 || box.min.y >= feetY + EYE) continue;
+      const cx = THREE.MathUtils.clamp(pos.x, box.min.x, box.max.x);
+      const cz = THREE.MathUtils.clamp(pos.z, box.min.z, box.max.z);
+      const dx = pos.x - cx;
+      const dz = pos.z - cz;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.001 && d < PLAYER_RADIUS + 0.3) return new THREE.Vector3(dx / d, 0, dz / d);
+    }
+    return null;
+  }
+
+  function findMantleTarget(pos: THREE.Vector3, forward: THREE.Vector3): THREE.Vector3 | null {
+    const feetY = pos.y - EYE;
+    const ahead = pos.clone().addScaledVector(forward, 0.9);
+    for (const { block, box } of solidBoxes) {
+      if (block.kind === "stairs" || box.pad || !canMantle(feetY, box.max.y)) continue;
+      if (ahead.x < box.min.x - PLAYER_RADIUS || ahead.x > box.max.x + PLAYER_RADIUS) continue;
+      if (ahead.z < box.min.z - PLAYER_RADIUS || ahead.z > box.max.z + PLAYER_RADIUS) continue;
+      const minX = box.min.x + 0.2;
+      const maxX = box.max.x - 0.2;
+      const minZ = box.min.z + 0.2;
+      const maxZ = box.max.z - 0.2;
+      const x = minX <= maxX ? THREE.MathUtils.clamp(ahead.x + forward.x * 0.35, minX, maxX) : (box.min.x + box.max.x) / 2;
+      const z = minZ <= maxZ ? THREE.MathUtils.clamp(ahead.z + forward.z * 0.35, minZ, maxZ) : (box.min.z + box.max.z) / 2;
+      return new THREE.Vector3(x, box.max.y + EYE + 0.02, z);
+    }
+    return null;
+  }
+
   useFrame((_, dt) => {
     const c = controls.current;
     const now = performance.now();
     const weapon = c.weapon ?? "rifle";
     const spec = WEAPONS[weapon];
+    const m = movement.current;
+    const inspecting = now < c.inspectUntil;
+    let movementKind: MovementKind = "normal";
+    let sliding = false;
 
     // camera rotation
     const euler = new THREE.Euler(c.pitch, c.yaw, 0, "YXZ");
@@ -1236,58 +1324,152 @@ function Game({
 
     const forward = new THREE.Vector3(-Math.sin(c.yaw), 0, -Math.cos(c.yaw));
     const right = new THREE.Vector3(Math.cos(c.yaw), 0, -Math.sin(c.yaw));
-    const move = new THREE.Vector3()
-      .addScaledVector(forward, c.moveY * speed * dt)
-      .addScaledVector(right, c.moveX * speed * dt);
-    if (!drivingRef.current) player.current.pos.add(move);
+    const moveAmount = Math.hypot(c.moveX, c.moveY);
+    const jumpPressed = c.jump && !m.lastJump;
+    const dashPressed = c.dash && !m.lastDash;
+    const slidePressed = c.slide && !m.lastSlide;
+    m.lastJump = c.jump;
+    m.lastDash = c.dash;
+    m.lastSlide = c.slide;
 
-    // Owner teleport (consume once)
-    if (localOpsRef?.current.teleport) {
-      const tp = localOpsRef.current.teleport;
-      player.current.pos.set(tp.x, EYE + 0.5, tp.z);
+    const mantling = now < m.mantleUntil;
+    if (mantling) {
+      const t = THREE.MathUtils.clamp((now - m.mantleStart) / MANTLE_DURATION_MS, 0, 1);
+      player.current.pos.lerpVectors(m.mantleFrom, m.mantleTo, t);
+      player.current.pos.y += Math.sin(t * Math.PI) * 0.25;
       player.current.vy = 0;
-      localOpsRef.current.teleport = null;
-    }
-
-    // Cheat heal (consume once)
-    if (localOpsRef?.current.heal) {
-      player.current.hp = 100;
-      localOpsRef.current.heal = false;
-    }
-
-    player.current.pos.x = THREE.MathUtils.clamp(player.current.pos.x, -ARENA + 1, ARENA - 1);
-    player.current.pos.z = THREE.MathUtils.clamp(player.current.pos.z, -ARENA + 1, ARENA - 1);
-
-    // Horizontal collision resolution against solid blocks
-    const feetY = player.current.pos.y - EYE;
-    collideXZ(player.current.pos, feetY);
-
-    // Vertical: gravity + jump + floor snap
-    player.current.vy -= GRAVITY * dt;
-    player.current.pos.y += player.current.vy * dt;
-    const { top: floorTop, pad } = floorAt(player.current.pos.x, player.current.pos.z, player.current.pos.y);
-    const feetNow = player.current.pos.y - EYE;
-    if (feetNow <= floorTop) {
-      player.current.pos.y = floorTop + EYE;
-      const wasFalling = player.current.vy < -1;
-      player.current.vy = 0;
-      player.current.grounded = true;
-      // Pad effects (throttled to avoid re-trigger while standing)
-      if (pad === "jump" && wasFalling && now - player.current.lastPad > 200) {
-        player.current.vy = JUMP_VELOCITY * 1.9;
-        player.current.grounded = false;
-        player.current.lastPad = now;
-      } else if (pad === "speed" && now - player.current.lastPad > 200) {
-        player.current.speedBoostUntil = now + 2500;
-        player.current.lastPad = now;
-      }
+      player.current.grounded = false;
+      m.wallRunning = false;
+      movementKind = "mantling";
     } else {
-      player.current.grounded = false;
-    }
-    // Jump input
-    if (c.jump && player.current.grounded) {
-      player.current.vy = JUMP_VELOCITY * (localOpsRef?.current.jumpMult ?? 1);
-      player.current.grounded = false;
+      if (dashPressed && !drivingRef.current && canDash(now, m.dashReadyAt)) {
+        const dir = new THREE.Vector3()
+          .addScaledVector(forward, c.moveY)
+          .addScaledVector(right, c.moveX);
+        if (dir.lengthSq() < 0.04) dir.copy(forward);
+        m.dashDir.copy(dir.normalize());
+        m.dashUntil = now + DASH_DURATION_MS;
+        m.dashReadyAt = now + DASH_COOLDOWN_MS;
+      }
+      if (slidePressed && !drivingRef.current && canSlide(player.current.grounded, moveAmount, now, m.slideReadyAt)) {
+        const dir = new THREE.Vector3()
+          .addScaledVector(forward, c.moveY)
+          .addScaledVector(right, c.moveX);
+        if (dir.lengthSq() < 0.04) dir.copy(forward);
+        m.slideDir.copy(dir.normalize());
+        m.slideUntil = now + SLIDE_DURATION_MS;
+        m.slideReadyAt = now + SLIDE_COOLDOWN_MS;
+      }
+
+      const dashing = now < m.dashUntil;
+      sliding = now < m.slideUntil && player.current.grounded;
+      if (dashing) movementKind = "dashing";
+      else if (sliding) movementKind = "sliding";
+
+      const move = new THREE.Vector3()
+        .addScaledVector(forward, c.moveY * speed * dt * (sliding ? 0.25 : 1))
+        .addScaledVector(right, c.moveX * speed * dt * (sliding ? 0.25 : 1));
+      if (!drivingRef.current) {
+        player.current.pos.add(move);
+        if (dashing) player.current.pos.addScaledVector(m.dashDir, DASH_SPEED * dt);
+        if (sliding) {
+          const t = THREE.MathUtils.clamp((now - (m.slideUntil - SLIDE_DURATION_MS)) / SLIDE_DURATION_MS, 0, 1);
+          player.current.pos.addScaledVector(m.slideDir, SLIDE_SPEED * (1 - t * 0.45) * dt);
+        }
+        if (now < m.wallJumpUntil) player.current.pos.addScaledVector(m.wallJumpDir, 7 * dt);
+      }
+
+      // Owner teleport (consume once)
+      if (localOpsRef?.current.teleport) {
+        const tp = localOpsRef.current.teleport;
+        player.current.pos.set(tp.x, EYE + 0.5, tp.z);
+        player.current.vy = 0;
+        localOpsRef.current.teleport = null;
+      }
+
+      // Cheat heal (consume once)
+      if (localOpsRef?.current.heal) {
+        player.current.hp = 100;
+        localOpsRef.current.heal = false;
+      }
+
+      player.current.pos.x = THREE.MathUtils.clamp(player.current.pos.x, -ARENA + 1, ARENA - 1);
+      player.current.pos.z = THREE.MathUtils.clamp(player.current.pos.z, -ARENA + 1, ARENA - 1);
+
+      // Horizontal collision resolution against solid blocks
+      const feetY = player.current.pos.y - EYE;
+      collideXZ(player.current.pos, feetY);
+
+      // Wall-running keeps momentum along a wall and greatly reduces gravity.
+      const wallNormal = !drivingRef.current ? wallContact(player.current.pos, feetY) : null;
+      m.wallRunning = !!wallNormal && canWallRun(player.current.grounded, c.moveY, true, now, m.wallDetachUntil);
+      if (m.wallRunning && wallNormal) {
+        const along = forward.clone().addScaledVector(wallNormal, -forward.dot(wallNormal));
+        if (along.lengthSq() > 0.01) {
+          along.normalize();
+          player.current.pos.addScaledVector(along, WALL_RUN_SPEED * dt);
+        }
+        player.current.pos.addScaledVector(wallNormal, -0.35 * dt);
+        m.wallNormal.copy(wallNormal);
+        movementKind = "wall-running";
+      }
+
+      // Vertical: gravity + floor snap
+      player.current.vy -= GRAVITY * (m.wallRunning ? 0.16 : 1) * dt;
+      if (m.wallRunning) player.current.vy = Math.max(player.current.vy, -1.4);
+      player.current.pos.y += player.current.vy * dt;
+      const { top: floorTop, pad } = floorAt(player.current.pos.x, player.current.pos.z, player.current.pos.y);
+      const feetNow = player.current.pos.y - EYE;
+      if (feetNow <= floorTop) {
+        player.current.pos.y = floorTop + EYE;
+        const wasFalling = player.current.vy < -1;
+        player.current.vy = 0;
+        player.current.grounded = true;
+        m.jumpsUsed = 0;
+        // Pad effects (throttled to avoid re-trigger while standing)
+        if (pad === "jump" && wasFalling && now - player.current.lastPad > 200) {
+          player.current.vy = JUMP_VELOCITY * 1.9;
+          player.current.grounded = false;
+          m.jumpsUsed = 1;
+          player.current.lastPad = now;
+        } else if (pad === "speed" && now - player.current.lastPad > 200) {
+          player.current.speedBoostUntil = now + 2500;
+          player.current.lastPad = now;
+        }
+      } else {
+        player.current.grounded = false;
+      }
+
+      // Jump priority: wall jump, mantle, ground jump, then one air jump.
+      if (jumpPressed && !drivingRef.current) {
+        if (m.wallRunning) {
+          player.current.vy = JUMP_VELOCITY * 0.95;
+          player.current.pos.addScaledVector(m.wallNormal, 0.35);
+          m.wallJumpDir.copy(m.wallNormal);
+          m.wallJumpUntil = now + 180;
+          m.wallDetachUntil = now + 350;
+          m.wallRunning = false;
+          m.jumpsUsed = 1;
+          movementKind = "normal";
+        } else {
+          const target = !player.current.grounded ? findMantleTarget(player.current.pos, forward) : null;
+          if (target) {
+            m.mantleFrom.copy(player.current.pos);
+            m.mantleTo.copy(target);
+            m.mantleStart = now;
+            m.mantleUntil = now + MANTLE_DURATION_MS;
+            player.current.vy = 0;
+            movementKind = "mantling";
+          } else if (player.current.grounded) {
+            player.current.vy = JUMP_VELOCITY * (localOpsRef?.current.jumpMult ?? 1);
+            player.current.grounded = false;
+            m.jumpsUsed = 1;
+          } else if (canAirJump(m.jumpsUsed)) {
+            player.current.vy = JUMP_VELOCITY * 0.92;
+            m.jumpsUsed = 2;
+          }
+        }
+      }
     }
 
     // While driving, the car owns our position
@@ -1407,6 +1589,7 @@ function Game({
     }
 
     camera.position.copy(player.current.pos);
+    if (sliding && !thirdPerson) camera.position.y -= 0.45;
     // Third-person / driving chase camera
     if (thirdPerson || drivingRef.current) {
       const dir = new THREE.Vector3();
@@ -1446,6 +1629,11 @@ function Game({
         const sp = pickSpawn();
         player.current.pos.set(sp.x, sp.y, sp.z);
         player.current.vy = 0;
+        m.jumpsUsed = 0;
+        m.dashUntil = 0;
+        m.slideUntil = 0;
+        m.wallRunning = false;
+        m.mantleUntil = 0;
         onLocalDeath("");
       }
     }
@@ -1499,7 +1687,7 @@ function Game({
     }
 
     // Reload trigger (per current weapon)
-    if (c.reload && reloadEnd.current === 0 && player.current.ammo[weapon] < spec.magazine && player.current.hp > 0) {
+    if (c.reload && !inspecting && reloadEnd.current === 0 && player.current.ammo[weapon] < spec.magazine && player.current.hp > 0) {
       reloadEnd.current = now + spec.reloadMs;
       reloadWeapon.current = weapon;
       onReloadSound?.();
@@ -1511,7 +1699,7 @@ function Game({
     // Infinite ammo cheat keeps the magazine topped up
     if (localOpsRef?.current.infiniteAmmo) player.current.ammo[weapon] = spec.magazine;
     // Auto-reload when current weapon empty
-    if (player.current.ammo[weapon] <= 0 && reloadEnd.current === 0 && player.current.hp > 0) {
+    if (player.current.ammo[weapon] <= 0 && !inspecting && reloadEnd.current === 0 && player.current.hp > 0) {
       reloadEnd.current = now + spec.reloadMs;
       reloadWeapon.current = weapon;
       onReloadSound?.();
@@ -1531,7 +1719,7 @@ function Game({
       }
     }
     // Fire
-    if (c.fire && !reloading && now - lastFire.current > spec.cooldownMs && player.current.ammo[weapon] > 0 && player.current.hp > 0) {
+    if (c.fire && !reloading && !inspecting && now - lastFire.current > spec.cooldownMs && player.current.ammo[weapon] > 0 && player.current.hp > 0) {
       lastFire.current = now;
       player.current.ammo[weapon] -= 1;
       muzzleFlash.current.t = now;
@@ -1715,6 +1903,9 @@ function Game({
       maxAmmo: spec.magazine,
       weapon,
       reloading: reloadEnd.current > 0,
+      movement: movementKind,
+      dashCooldown: dashCooldownSeconds(now, m.dashReadyAt),
+      airJumps: canAirJump(m.jumpsUsed) ? 1 : 0,
     });
   });
 
@@ -1953,6 +2144,7 @@ function ViewmodelGun({
   useFrame((_, dt) => {
     const g = group.current;
     if (!g) return;
+    const now = performance.now();
     // Anchor to camera
     g.position.copy(camera.position);
     g.quaternion.copy(camera.quaternion);
@@ -1969,11 +2161,23 @@ function ViewmodelGun({
     g.position.add(upDown);
 
     // Recoil kick — back and up briefly after firing
-    const since = (performance.now() - fireRef.current) / 1000;
+    const since = (now - fireRef.current) / 1000;
     const recoil = since < 0.12 ? (1 - since / 0.12) : 0;
     const kick = new THREE.Vector3(0, recoil * 0.025, recoil * 0.08).applyQuaternion(camera.quaternion);
     g.position.add(kick);
     g.rotateX(-recoil * 0.35);
+
+    // Weapon inspect: a smooth two-handed-style tilt, turn and return.
+    const inspectUntil = controls.current.inspectUntil;
+    if (now < inspectUntil) {
+      const t = THREE.MathUtils.clamp(1 - (inspectUntil - now) / WEAPON_INSPECT_MS, 0, 1);
+      const swing = Math.sin(t * Math.PI);
+      g.rotateZ(-swing * 0.9);
+      g.rotateY(swing * 0.65);
+      g.rotateX(swing * 0.2);
+      const lift = new THREE.Vector3(-0.12 * swing, 0.08 * swing, 0.06 * swing).applyQuaternion(camera.quaternion);
+      g.position.add(lift);
+    }
 
     // Muzzle flash visibility
     const flashOn = since < 0.06;
@@ -1984,7 +2188,7 @@ function ViewmodelGun({
       const on = weapon === "flamethrower" && since < 0.12;
       jet.current.visible = on;
       if (on) {
-        const s = 0.8 + Math.sin(performance.now() * 0.05) * 0.2;
+        const s = 0.8 + Math.sin(now * 0.05) * 0.2;
         jet.current.scale.set(s, s, 1 + Math.random() * 0.3);
       }
     }
